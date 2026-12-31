@@ -1,0 +1,62 @@
+name: Release
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/reproduce.yml
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: updater-*
+          path: artifacts
+      - name: Verify platform checksums and assemble release
+        run: bash scripts/assemble-release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: dist-release/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: assemble
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: dist-release
+      - name: Publish verified binaries and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]] || {
+            echo "Expected a version like v1.2.3 or v1.2.3-rc.1" >&2
+            exit 1
+          }
+          flags=()
+          if [[ $tag == *-* ]]; then flags+=(--prerelease --latest=false); fi
+          cd dist-release
+          sha256sum --check --strict SHA256SUMS.txt
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Encollab updater $tag" --generate-notes "${flags[@]}" \
+            --notes "Raw Linux musl and Windows x86_64 executables for the updater, offline signer and release tool. Verify SHA256SUMS.txt and compare public.hex against your trusted key before use." \
+            encollab-{release,signer,updater}-x86_64-{linux-musl,windows.exe} public.hex SHA256SUMS.txt

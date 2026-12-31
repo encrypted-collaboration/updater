@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run from the checkout root after downloading both workflow artifacts.
+set -euo pipefail
+export LC_ALL=C
+mkdir dist-release
+for platform in linux windows; do
+  from="artifacts/updater-$platform"
+  suffix=x86_64-linux-musl
+  if [[ $platform == windows ]]; then suffix=x86_64-windows.exe; fi
+  cmp public.hex "$from/public.hex"
+  (
+    cd "$from"
+    # Normalize the Windows binary-mode marker and CRLF before comparison.
+    sha256sum encollab-{release,signer,updater}-"$suffix" public.hex > expected
+    sed -e 's/\r$//' -e 's/ \*/  /' SHA256SUMS | diff -u expected -
+  )
+  for tool in release signer updater; do
+    name="encollab-$tool-$suffix"
+    test -s "$from/$name"
+    cp "$from/$name" dist-release/
+  done
+done
+cp public.hex dist-release/
+(cd dist-release && sha256sum encollab-* public.hex | tee SHA256SUMS.txt)

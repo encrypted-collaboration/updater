@@ -1,7 +1,6 @@
 name: Reproduce release
 on:
-  push:
-  workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -30,3 +29,4 @@ jobs:
         with:
           name: updater-${{ matrix.platform }}
           path: dist/
+          if-no-files-found: error

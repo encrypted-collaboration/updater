@@ -17,7 +17,13 @@ The pinned RustCrypto lms-signature release candidate implements RFC 8554. This 
 
 The production updater embeds [public.hex](public.hex) at compile time. There is no environment override. Verify that the offline signer's `info` output matches this file before publishing. The keygen command above is for a fresh deployment or an isolated test key. Run it outside the checkout and never overwrite the production public key. A different key requires an explicit source change and a trusted rollout.
 
-See [reproducible builds](REPRODUCIBLE.md) for the release commands. Publish raw executables as GitHub release assets in encrypted-collaboration/updater named `encollab-updater-x86_64-linux-musl` and `encollab-updater-x86_64-windows.exe`. Distribute their SHA-256 digests through a trusted channel for the [site installers](https://github.com/encrypted-collaboration/encollab.cc). Do not distribute the test key or a test build.
+## Publish the tools
+
+The [release workflow](.github/workflows/release.yml) runs tests, [builds twice](REPRODUCIBLE.md) on Linux and Windows, and checks both sets of binaries against their digests and the committed public key. Inspect the `release-assets` artifact on any branch push or manual run. Neither publishes a release.
+
+To publish, tag the reviewed commit and push that tag. For example, for version 0.1.0 run `git tag -a v0.1.0 -m "Updater 0.1.0"` followed by `git push origin v0.1.0`. Use a new version for every release. Tags such as `v0.1.0-rc.1` create prereleases excluded from GitHub's latest stable download.
+
+Each release contains six raw executables, `public.hex` and `SHA256SUMS.txt`. On Linux use `chmod +x` on downloaded executables. Distribute the updater hashes through a trusted channel for the [site installers](https://github.com/encrypted-collaboration/encollab.cc). The workflow never needs signing state. To offer the release to existing installations, add its updater assets to the manifest and sign offline as described below.
 
 ## Build the complete release draft
 
