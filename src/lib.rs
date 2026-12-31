@@ -16,11 +16,14 @@ pub const MAX: u64 = 4 * 1024 * 1024;
 pub const LINUX: &str = "x86_64-linux-musl";
 pub const WINDOWS: &str = "x86_64-windows";
 pub const MACOS: &str = "aarch64-apple-darwin";
-pub const HOST: &str = match (std::env::consts::OS, std::env::consts::ARCH) {
-    ("windows", "x86_64") => WINDOWS,
-    ("linux", "x86_64") => LINUX,
-    ("macos", "aarch64") => MACOS,
-    _ => "unsupported",
+pub const HOST: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    MACOS
+} else if cfg!(all(windows, target_arch = "x86_64")) {
+    WINDOWS
+} else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    LINUX
+} else {
+    "unsupported"
 };
 
 #[derive(Serialize, Deserialize)]
