@@ -21,6 +21,8 @@ The production updater embeds [public.hex](public.hex) at compile time. There is
 
 The [release workflow](.github/workflows/release.yml) runs tests, [builds twice](REPRODUCIBLE.md) on Linux and Windows, and checks both sets of binaries against their digests and the committed public key. Inspect the `release-assets` artifact on any branch push or manual run. Neither publishes a release.
 
+When bumping the package version in `Cargo.toml`, run `cargo check` to synchronize `Cargo.lock`. Review the diff, commit both files together and run `cargo test --release --locked` before tagging.
+
 To publish, tag the reviewed commit and push that tag. For example, for version 0.1.0 run `git tag -a v0.1.0 -m "Updater 0.1.0"` followed by `git push origin v0.1.0`. Use a new version for every release. Tags such as `v0.1.0-rc.1` create prereleases excluded from GitHub's latest stable download.
 
 Each release contains six raw executables, `public.hex` and `SHA256SUMS.txt`. On Linux use `chmod +x` on downloaded executables. Distribute the updater hashes through a trusted channel for the [site installers](https://github.com/encrypted-collaboration/encollab.cc). The workflow never needs signing state. To offer the release to existing installations, add its updater assets to the manifest and sign offline as described below.
