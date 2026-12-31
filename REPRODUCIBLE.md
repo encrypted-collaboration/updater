@@ -7,7 +7,7 @@ Run one command from the repository root on the matching host.
 - Linux x86_64 with Docker and Bash — `bash scripts/reproduce linux`
 - Windows x64 with Git Bash, Visual Studio 2022 C++ tools, Windows SDK and Rustup — install Rust with `rustup toolchain install 1.101.0 --profile minimal` and run `bash scripts/reproduce windows`.
 
-The manual GitHub Actions workflow runs both. Each command builds twice using separate, empty target directories and compares all three binaries and the public key. Successful outputs go into `dist/`. Inspect the retained `target-rebuild.*` directory to diagnose a mismatch. Compare the raw files to the downloaded release using `sha256sum dist/*` or `Get-FileHash`. GitHub's outer artifact ZIP can have different metadata.
+GitHub Actions runs both on push and manual dispatch. Each command builds twice using separate, empty target directories and compares all three binaries and the public key. Successful outputs go into `dist/`. Inspect the retained `target-rebuild.*` directory to diagnose a mismatch. Compare the raw files to the downloaded release using `sha256sum dist/*` or `Get-FileHash`. GitHub's outer artifact ZIP can have different metadata.
 
 Linux uses an amd64 Rust 1.101.0 Alpine image by digest with its bundled GCC and musl. A fixed mount point and path remapping remove host paths. Windows uses the MSVC linker with /Brepro. Match the Visual Studio and SDK versions from the release runner when verifying independently. Hosted runner labels can change. Both builds use Cargo.lock and disable incremental compilation. Each runner checks repeatability on its own toolchain. A match across independent machines requires comparing their hashes.
 
