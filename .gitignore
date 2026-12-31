@@ -26,3 +26,6 @@ rustc-ice-*.txt
 # Local signer state and updater runtime files
 *.state
 *.toml.lock
+
+/target-rebuild.*/
+/dist/

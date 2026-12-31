@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Run from the checkout root. Use two fresh target trees, never a previous build.
+set -euo pipefail
+export LC_ALL=C TZ=UTC CARGO_INCREMENTAL=0 SOURCE_DATE_EPOCH=315532800
+export CARGO_PROFILE_RELEASE_STRIP=symbols
+umask 022
+platform=${1:?expected linux or windows}
+work=$(mktemp -d "$PWD/target-rebuild.XXXXXXXX")
+case "$platform" in
+  linux)
+    triple=x86_64-unknown-linux-musl
+    image=rust@sha256:70509d3a25850783bcb068ad253beecda2c08c9f9cedfcb7a7afa584d70d96e0
+    mkdir -p target "$work/registry"
+    ;;
+  windows)
+    triple=x86_64-pc-windows-msvc
+    link_flag=-Clink-arg=/Brepro
+    export CL=/Brepro
+    ;;
+  *) exit 2 ;;
+esac
+grep -Eq '^0000000600000003[0-9a-f]{96}$' public.hex
+suffix=x86_64-linux-musl
+ext=
+if [[ $platform == windows ]]; then suffix=x86_64-windows.exe; ext=.exe; fi
+for pass in first second; do
+  out="$work/$pass"
+  mkdir -p "$out/target"
+  if [[ $platform == linux ]]; then
+    docker run --rm --platform linux/amd64 \
+      -v "$PWD:/src:ro" -v "$out/target:/src/target" \
+      -v "$work/registry:/usr/local/cargo/registry" \
+      -w /src "$image" sh scripts/build-linux.sh
+  else
+    # Rust paths use native separators on Windows.
+    build=$out/target
+    root=$PWD
+    registry=${CARGO_HOME:-$HOME/.cargo}
+    if [[ $platform == windows ]]; then
+      build=$(cygpath -w "$build")
+      root=$(cygpath -w "$root")
+      registry=$(cygpath -w "$registry")
+    fi
+    # rustc uses the last matching mapping. Encode arguments separately for spaces.
+    printf -v flags '%s\037%s\037%s\037%s' "$link_flag" \
+      "--remap-path-prefix=$root=/source" "--remap-path-prefix=$registry=/cargo" \
+      "--remap-path-prefix=$build=/target"
+    CARGO_ENCODED_RUSTFLAGS="$flags" cargo +1.101.0 build --release --locked --bins --target "$triple" --target-dir "$out/target"
+  fi
+  binaries="$out/target/$triple/release"
+  mkdir -p "$out/artifacts/dist"
+  for tool in signer release updater; do
+    cp "$binaries/$tool$ext" "$out/artifacts/dist/encollab-$tool-$suffix"
+  done
+  cp public.hex "$out/artifacts/dist/"
+done
+diff -qr "$work/first/artifacts" "$work/second/artifacts"
+cp -R "$work/first/artifacts/." .
+echo "Both builds match. Build trees retained in $work"

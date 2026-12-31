@@ -1,0 +1,30 @@
+name: Reproduce release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-24.04
+          - platform: windows
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - if: matrix.platform == 'windows'
+        run: rustup toolchain install 1.101.0 --profile minimal
+      - name: Build twice and compare
+        shell: bash
+        run: |
+          bash scripts/reproduce ${{ matrix.platform }}
+          (cd dist && sha256sum encollab-* public.hex | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: updater-${{ matrix.platform }}
+          path: dist/

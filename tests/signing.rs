@@ -25,6 +25,12 @@ fn successive_signatures_and_tampering() -> Result<()> {
             "{:?}",
             String::from_utf8_lossy(&result.stderr)
         );
+        let rejected = Command::new(env!("CARGO_BIN_EXE_updater"))
+            .current_dir(dir.path())
+            .args(["--verify", &out])
+            .output()?;
+        assert!(!rejected.status.success());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("bad LMS signature"));
         let bytes = fs::read(dir.path().join(out))?;
         assert_eq!(verify(&bytes, &pk)?.sequence, seq);
         let mut e: Envelope = serde_json::from_slice(&bytes)?;

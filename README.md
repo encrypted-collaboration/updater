@@ -2,12 +2,12 @@
 
 Three Rust programs share a versioned manifest format. `release` prepares an unsigned draft online, `signer` signs it offline, and `updater` checks https://encollab.cc/up once per invocation. There is no daemon or manifest expiration.
 
-## First release
+## Signing and trust anchor
 
-Use current stable Rust and Cargo. Run `cargo test --release --locked` and `cargo build --release --locked --bin signer --bin release`. Transfer the signer executable to the offline machine. Use a private directory on durable local storage outside any checkout.
+Use Rust and Cargo 1.101.0. Run `cargo test --release --locked` and `cargo build --release --locked --bin signer --bin release`. Transfer the signer executable to the offline machine. Use a private directory on durable local storage outside any checkout.
 
 ```sh
-./signer keygen /secure/release.state > public.hex
+./signer keygen /secure/release.state > new-key.hex
 ./signer info /secure/release.state
 ```
 
@@ -15,16 +15,9 @@ Use current stable Rust and Cargo. Run `cargo test --release --locked` and `carg
 
 The pinned RustCrypto lms-signature release candidate implements RFC 8554. This tool uses LMS_SHA256_M32_H10 with LMOTS_SHA256_N32_W4. Each key signs up to 1,024 complete manifests. It rebuilds the authentication tree when loading the key. Use optimized builds. Plan a new trusted installer and state migration well before exhaustion. Key loss or compromise requires independent redistribution. There is no automatic key rotation.
 
-Bring only the authenticated public hex back to the build machine. Set the compile-time environment variable for every updater build. A binary built without the key refuses to run.
+The production updater embeds [public.hex](public.hex) at compile time. There is no environment override. Verify that the offline signer's `info` output matches this file before publishing. The keygen command above is for a fresh deployment or an isolated test key. Run it outside the checkout and never overwrite the production public key. A different key requires an explicit source change and a trusted rollout.
 
-```sh
-export ENCOLLAB_LMS_PUBLIC_KEY="$(cat public.hex)"
-cargo build --release --locked --bin updater --target x86_64-unknown-linux-musl
-# On a Windows build host with the same variable set
-cargo build --release --locked --bin updater --target x86_64-pc-windows-msvc
-```
-
-Install the corresponding Rust target and native toolchain on each host. Publish raw executables as GitHub release assets in encrypted-collaboration/updater named `encollab-updater-x86_64-linux-musl` and `encollab-updater-x86_64-windows.exe`. Distribute their SHA-256 digests through a trusted channel for the [site installers](https://github.com/encrypted-collaboration/encollab.cc). Do not distribute the test key or a test build.
+See [reproducible builds](REPRODUCIBLE.md) for the release commands. Publish raw executables as GitHub release assets in encrypted-collaboration/updater named `encollab-updater-x86_64-linux-musl` and `encollab-updater-x86_64-windows.exe`. Distribute their SHA-256 digests through a trusted channel for the [site installers](https://github.com/encrypted-collaboration/encollab.cc). Do not distribute the test key or a test build.
 
 ## Build the complete release draft
 
@@ -52,6 +45,8 @@ Keep the full previous draft for subsequent releases. Change only selected entri
 ```sh
 ./signer sign /secure/release.state draft.json up
 ./signer verify public.hex up
+# On the connected host, check the delivered file against the compiled production key
+./updater --verify up
 ```
 
 Use a fresh output path. Transfer the signed result back and publish it as the static file `up` at the root of encollab.cc. The envelope contains base64 strings `payload` and `signature`. A single signature covers the exact decoded JSON bytes. The payload has schema 1, sequence (reserved leaf index plus one), and channels → product → architecture → {version, revision, url, size, sha256, optional binary_sha256}. The signer replaces the draft sequence. Existing installs reject lower sequences and revisions. A stale server can withhold updates indefinitely. Fresh machines without state cannot detect older valid releases.

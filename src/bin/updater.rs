@@ -62,9 +62,7 @@ fn suffix(path: &Path, s: &str) -> PathBuf {
     p.into()
 }
 fn key() -> Result<Vec<u8>> {
-    let bytes = hex::decode(
-        option_env!("ENCOLLAB_LMS_PUBLIC_KEY").context("build with ENCOLLAB_LMS_PUBLIC_KEY")?,
-    )?;
+    let bytes = hex::decode(include_str!("../../public.hex").trim())?;
     ensure!(
         lms_signature::lms::VerifyingKey::<Mode>::try_from(bytes.as_slice()).is_ok(),
         "invalid embedded key"
@@ -281,10 +279,17 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let (path, check) = match args.as_slice() {
+        ["--verify", file] => {
+            let mut data = Vec::new();
+            File::open(file)?.take(MAX + 1).read_to_end(&mut data)?;
+            let manifest = verify(&data, &public)?;
+            println!("verified sequence {}", manifest.sequence);
+            return Ok(());
+        }
         ["init", cfg, p, path] => return init(Path::new(cfg), p, Path::new(path)),
         [path] => (*path, false),
         ["--check", path] => (*path, true),
-        _ => bail!("updater [--check] CONFIG | init CONFIG PRODUCT PATH"),
+        _ => bail!("updater [--check] CONFIG | init CONFIG PRODUCT PATH | --verify FILE"),
     };
     let path = Path::new(path);
     let lock = File::options()
