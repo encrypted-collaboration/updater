@@ -15,7 +15,9 @@ fn successive_signatures_and_tampering() -> Result<()> {
     let generated = run(&["keygen", "state"]);
     assert!(generated.status.success());
     let pk = hex::decode(String::from_utf8(generated.stdout)?.trim())?;
-    let draft = serde_json::json!({"schema":1,"channels":{"stable":{"client":{"x86_64-linux-musl":{"version":"v1","revision":1,"url":"https://example.org/a","size":1,"sha256":hash(&b"a"[..])?}}}}});
+    let mut draft = serde_json::json!({"schema":1,"channels":{"stable":{"client":{"x86_64-linux-musl":{"version":"v1","revision":1,"url":"https://example.org/a","size":1,"sha256":hash(&b"a"[..])?}}}}});
+    let client = &mut draft["channels"]["stable"]["client"];
+    client[MACOS] = client[LINUX].clone();
     fs::write(dir.path().join("draft"), draft.to_string())?;
     for seq in 1..=2 {
         let out = seq.to_string();

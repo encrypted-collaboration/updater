@@ -4,7 +4,7 @@ set -euo pipefail
 export LC_ALL=C TZ=UTC CARGO_INCREMENTAL=0 SOURCE_DATE_EPOCH=315532800
 export CARGO_PROFILE_RELEASE_STRIP=symbols
 umask 022
-platform=${1:?expected linux or windows}
+platform=${1:?expected linux, windows or macos}
 work=$(mktemp -d "$PWD/target-rebuild.XXXXXXXX")
 case "$platform" in
   linux)
@@ -17,11 +17,17 @@ case "$platform" in
     link_flag=-Clink-arg=/Brepro
     export CL=/Brepro
     ;;
+  macos)
+    triple=aarch64-apple-darwin
+    export MACOSX_DEPLOYMENT_TARGET=11.0 ZERO_AR_DATE=1
+    link_flag=-Clink-arg=-Wl,-no_uuid
+    ;;
   *) exit 2 ;;
 esac
 grep -Eq '^0000000600000003[0-9a-f]{96}$' public.hex
 suffix=x86_64-linux-musl
 ext=
+if [[ $platform == macos ]]; then suffix=$triple; fi
 if [[ $platform == windows ]]; then suffix=x86_64-windows.exe; ext=.exe; fi
 for pass in first second; do
   out="$work/$pass"
@@ -50,6 +56,10 @@ for pass in first second; do
   binaries="$out/target/$triple/release"
   mkdir -p "$out/artifacts/dist"
   for tool in signer release updater; do
+    if [[ $platform == macos ]]; then
+      /usr/bin/lipo "$binaries/$tool" -verify_arch arm64
+      /usr/bin/codesign --verify "$binaries/$tool"
+    fi
     cp "$binaries/$tool$ext" "$out/artifacts/dist/encollab-$tool-$suffix"
   done
   cp public.hex "$out/artifacts/dist/"

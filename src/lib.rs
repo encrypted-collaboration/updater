@@ -15,7 +15,13 @@ pub const LIMIT: u64 = 1024 * 1024 * 1024;
 pub const MAX: u64 = 4 * 1024 * 1024;
 pub const LINUX: &str = "x86_64-linux-musl";
 pub const WINDOWS: &str = "x86_64-windows";
-pub const HOST: &str = if cfg!(windows) { WINDOWS } else { LINUX };
+pub const MACOS: &str = "aarch64-apple-darwin";
+pub const HOST: &str = match (std::env::consts::OS, std::env::consts::ARCH) {
+    ("windows", "x86_64") => WINDOWS,
+    ("linux", "x86_64") => LINUX,
+    ("macos", "aarch64") => MACOS,
+    _ => "unsupported",
+};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,7 +54,7 @@ pub struct Manifest {
     pub channels: BTreeMap<String, BTreeMap<String, BTreeMap<String, Artifact>>>,
 }
 pub fn valid(p: &str, a: &str) -> bool {
-    matches!(p, "client" | "server" | "updater") && matches!(a, LINUX | WINDOWS)
+    matches!(p, "client" | "server" | "updater") && matches!(a, LINUX | WINDOWS | MACOS)
 }
 impl Manifest {
     pub fn validate(&self) -> Result<()> {
@@ -101,7 +107,7 @@ pub fn verify(data: &[u8], public: &[u8]) -> Result<Manifest> {
     Ok(m)
 }
 pub fn get(url: &str) -> Result<impl Read> {
-    // ring supports both static musl and Windows builds.
+    // ring supports static musl, macOS and Windows builds.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut builder = ureq::Agent::config_builder();

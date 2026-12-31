@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Run from the checkout root after downloading both workflow artifacts.
+# Run from the checkout root after downloading all workflow artifacts.
 set -euo pipefail
 export LC_ALL=C
 mkdir dist-release
-for platform in linux windows; do
+for platform in linux windows macos; do
   from="artifacts/updater-$platform"
   suffix=x86_64-linux-musl
   if [[ $platform == windows ]]; then suffix=x86_64-windows.exe; fi
+  if [[ $platform == macos ]]; then suffix=aarch64-apple-darwin; fi
   cmp public.hex "$from/public.hex"
   (
     cd "$from"

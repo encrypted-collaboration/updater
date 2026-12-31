@@ -10,6 +10,8 @@ jobs:
         include:
           - platform: linux
             os: ubuntu-24.04
+          - platform: macos
+            os: macos-15
           - platform: windows
             os: windows-2025
     runs-on: ${{ matrix.os }}
@@ -24,7 +26,13 @@ jobs:
         shell: bash
         run: |
           bash scripts/reproduce ${{ matrix.platform }}
-          (cd dist && sha256sum encollab-* public.hex | tee SHA256SUMS)
+          cd dist
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            shasum -a 256 encollab-* public.hex > SHA256SUMS
+          else
+            sha256sum encollab-* public.hex > SHA256SUMS
+          fi
+          cat SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: updater-${{ matrix.platform }}

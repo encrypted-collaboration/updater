@@ -58,5 +58,5 @@ jobs:
           sha256sum --check --strict SHA256SUMS.txt
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Encollab updater $tag" --generate-notes "${flags[@]}" \
-            --notes "Raw Linux musl and Windows x86_64 executables for the updater, offline signer and release tool. Verify SHA256SUMS.txt and compare public.hex against your trusted key before use." \
-            encollab-{release,signer,updater}-x86_64-{linux-musl,windows.exe} public.hex SHA256SUMS.txt
+            --notes "Raw Linux musl x86_64, Windows x86_64 and Apple Silicon macOS executables for the updater, offline signer and release tool. Verify SHA256SUMS.txt and compare public.hex against your trusted key before use." \
+            encollab-{release,signer,updater}-{x86_64-linux-musl,x86_64-windows.exe,aarch64-apple-darwin} public.hex SHA256SUMS.txt

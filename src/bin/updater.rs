@@ -69,6 +69,35 @@ fn key() -> Result<Vec<u8>> {
     );
     Ok(bytes)
 }
+// Use the same launchd domain for unload, reload and the readiness check.
+fn launchd_command(product: &str, verb: &str) -> Vec<String> {
+    let (domain, directory) = if product == "client" {
+        ("gui/$(/usr/bin/id -u)", "$HOME/Library/LaunchAgents")
+    } else {
+        ("system", "/Library/LaunchDaemons")
+    };
+    let label = format!("cc.encollab.{product}");
+    let script = format!(
+        r#"set -eu
+job="{domain}/{label}"
+loaded() {{ /bin/launchctl print "$job" >/dev/null 2>&1; }}
+running() {{ /bin/launchctl print "$job" | /usr/bin/grep -q 'state = running'; }}
+case "$1" in
+  stop) if loaded; then /bin/launchctl bootout "$job"; fi ;;
+  start) if ! loaded; then /bin/launchctl bootstrap "{domain}" "{directory}/{label}.plist"; fi
+         if ! running; then /bin/launchctl kickstart "$job"; fi ;;
+  is-active) until running; do /bin/sleep 1; done ;;
+esac"#
+    );
+    vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        script,
+        "launchd".into(),
+        verb.into(),
+    ]
+}
+
 fn init(config: &Path, product: &str, path: &Path) -> Result<()> {
     ensure!(
         matches!(product, "client" | "server") && path.is_absolute(),
@@ -87,6 +116,8 @@ fn init(config: &Path, product: &str, path: &Path) -> Result<()> {
                     "$ErrorActionPreference='Stop'; {action}-ScheduledTask -TaskName encollab-{product}; do {{ Start-Sleep -Milliseconds 500 }} until ((Get-ScheduledTask -TaskName encollab-{product}).State -eq '{expected}')"
                 ),
             ]
+        } else if cfg!(target_os = "macos") {
+            launchd_command(product, verb)
         } else {
             let mut args = vec!["systemctl".into()];
             if product == "client" {
@@ -443,6 +474,19 @@ mod tests {
         init(&path, "client", &exe)?;
         let cfg: Config = toml::from_str(&fs::read_to_string(&path)?)?;
         assert_eq!(cfg.installations.len(), 2);
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(HOST, MACOS);
+            assert_eq!(cfg.installations[0].stop, launchd_command("client", "stop"));
+            assert_eq!(
+                cfg.installations[0].start,
+                launchd_command("client", "start")
+            );
+            assert_eq!(
+                cfg.installations[0].healthcheck,
+                launchd_command("client", "is-active")
+            );
+        }
         let mut state = State::default();
         let db = dir.path().join("state");
         let mut v = Artifact {
