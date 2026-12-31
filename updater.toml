@@ -1,0 +1,24 @@
+channel = "stable"
+
+[[installations]]
+id = "production"
+product = "server"
+arch = "x86_64-linux-musl"
+path = "/opt/encollab/server"
+stop = ["systemctl", "stop", "encollab.service"]
+start = ["systemctl", "start", "encollab.service"]
+healthcheck = ["systemctl", "is-active", "--quiet", "encollab.service"]
+timeout = 60
+
+[[installations]]
+id = "test"
+channel = "beta"
+product = "server"
+path = "/opt/encollab-test/server"
+stop = ["systemctl", "stop", "encollab-test.service"]
+start = ["systemctl", "start", "encollab-test.service"]
+
+[[installations]]
+id = "self"
+product = "updater"
+path = "/usr/local/bin/updater"
