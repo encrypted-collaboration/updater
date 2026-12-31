@@ -274,6 +274,38 @@ if ((Get-FileHash -LiteralPath $env:EC_STAGE -Algorithm SHA256).Hash -ne $env:EC
     tmp.keep()?;
     Ok(())
 }
+fn lock_config(config: &Path) -> Result<File> {
+    let path = suffix(config, ".lock");
+    // Windows cannot lock an append-only handle.
+    let file = File::options()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&path)
+        .with_context(|| format!("cannot open {}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => bail!("another updater holds {}", path.display()),
+        Err(fs::TryLockError::Error(err)) => {
+            Err(err).with_context(|| format!("cannot lock {}", path.display()))
+        }
+    }
+}
+
+#[test]
+fn config_lock_is_exclusive_and_reusable() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let config = dir.path().join("deleteme_config.toml");
+    let first = lock_config(&config)?;
+    let error = lock_config(&config).unwrap_err();
+    assert!(error.to_string().contains("another updater holds"));
+    assert!(error.to_string().contains("deleteme_config.toml.lock"));
+    drop(first);
+    let _second = lock_config(&config)?;
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let public = key()?;
     let args: Vec<_> = env::args().skip(1).collect();
@@ -292,11 +324,7 @@ fn main() -> Result<()> {
         _ => bail!("updater [--check] CONFIG | init CONFIG PRODUCT PATH | --verify FILE"),
     };
     let path = Path::new(path);
-    let lock = File::options()
-        .create(true)
-        .append(true)
-        .open(suffix(path, ".lock"))?;
-    lock.try_lock()?;
+    let _lock = lock_config(path)?;
     let db = suffix(path, ".state");
     let mut state: State = if db.try_exists()? {
         serde_json::from_reader(File::open(&db)?)?
