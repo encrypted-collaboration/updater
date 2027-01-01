@@ -417,16 +417,15 @@ fn main() -> Result<()> {
             .map(String::as_str)
             .unwrap_or("stable");
         let arch = i.arch.as_deref().unwrap_or(HOST);
-        let Some(v) = m
-            .channels
-            .get(channel)
-            .and_then(|c| c.get(&i.product))
-            .and_then(|p| p.get(arch))
-        else {
-            eprintln!("{}: no matching release", i.id);
-            continue;
-        };
-        if let Err(e) = i.apply(v, channel, arch, &mut state, &db, check) {
+        let result = m.artifact(channel, &i.product, arch).and_then(|entry| {
+            if let Some(v) = entry {
+                i.apply(&v, channel, arch, &mut state, &db, check)
+            } else {
+                eprintln!("{}: no matching release", i.id);
+                Ok(())
+            }
+        });
+        if let Err(e) = result {
             failed = true;
             eprintln!("{}: {e:#}", i.id)
         }

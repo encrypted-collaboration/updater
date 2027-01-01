@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use lms_signature::{lms, ots};
 use serde::{Deserialize, Serialize};
@@ -70,27 +70,66 @@ impl Manifest {
             for (p, builds) in products {
                 ensure!(!builds.is_empty(), "no builds for {p}");
                 for (a, v) in builds {
-                    ensure!(
-                        valid(p, a)
-                            && !v.version.is_empty()
-                            && v.revision > 0
-                            && (1..=LIMIT).contains(&v.size)
-                            && v.url.starts_with("https://"),
-                        "invalid entry {p}/{a}"
-                    );
-                    for hash in [&v.sha256, v.hash()] {
-                        ensure!(
-                            hash.len() == 64 && hex::encode(hex::decode(hash)?) == hash,
-                            "invalid digest"
-                        )
-                    }
+                    v.validate(p, a)?;
                 }
             }
         }
         Ok(())
     }
 }
-pub fn verify(data: &[u8], public: &[u8]) -> Result<Manifest> {
+impl Artifact {
+    fn validate(&self, p: &str, a: &str) -> Result<()> {
+        ensure!(
+            !p.is_empty()
+                && !a.is_empty()
+                && !self.version.is_empty()
+                && self.revision > 0
+                && (1..=LIMIT).contains(&self.size)
+                && self.url.starts_with("https://"),
+            "invalid entry {p}/{a}"
+        );
+        for hash in [&self.sha256, self.hash()] {
+            ensure!(
+                hash.len() == 64 && hex::encode(hex::decode(hash)?) == hash,
+                "invalid digest"
+            )
+        }
+        Ok(())
+    }
+}
+
+// Keep unrelated branches opaque. Only the installation being processed
+// needs to understand the format of its own artifact.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifiedManifest {
+    schema: u32,
+    pub sequence: u32,
+    channels: BTreeMap<String, serde_json::Value>,
+}
+
+impl VerifiedManifest {
+    pub fn artifact(&self, channel: &str, product: &str, arch: &str) -> Result<Option<Artifact>> {
+        let Some(products) = self.channels.get(channel) else {
+            return Ok(None);
+        };
+        let Some(builds) = products
+            .as_object()
+            .context("invalid channel")?
+            .get(product)
+        else {
+            return Ok(None);
+        };
+        let Some(value) = builds.as_object().context("invalid product")?.get(arch) else {
+            return Ok(None);
+        };
+        let artifact = Artifact::deserialize(value)?;
+        artifact.validate(product, arch)?;
+        Ok(Some(artifact))
+    }
+}
+
+pub fn verify(data: &[u8], public: &[u8]) -> Result<VerifiedManifest> {
     ensure!(data.len() <= MAX as usize, "oversize envelope");
     let e: Envelope = serde_json::from_slice(data)?;
     let msg = STANDARD.decode(e.payload)?;
@@ -101,12 +140,12 @@ pub fn verify(data: &[u8], public: &[u8]) -> Result<Manifest> {
         .map_err(|_| anyhow!("invalid signature encoding"))?;
     key.verify(&msg, &sig)
         .map_err(|_| anyhow!("bad LMS signature"))?;
-    let m: Manifest = serde_json::from_slice(&msg)?;
+    let m: VerifiedManifest = serde_json::from_slice(&msg)?;
     ensure!(
         m.sequence == u32::from_be_bytes(bytes[..4].try_into()?) + 1,
         "wrong sequence"
     );
-    m.validate()?;
+    ensure!(m.schema == 1 && !m.channels.is_empty(), "invalid manifest");
     Ok(m)
 }
 pub fn get(url: &str) -> Result<impl Read> {
@@ -189,4 +228,30 @@ pub fn unpack(file: &mut File, p: &str, a: &str, out: &mut impl Write) -> Result
         }
     }
     bail!("missing {name}")
+}
+
+#[test]
+fn only_selected_artifacts_must_match_the_current_format() -> Result<()> {
+    let m: VerifiedManifest = serde_json::from_value(serde_json::json!({
+        "schema": 1, "sequence": 1,
+        "channels": {
+            "future": ["different channel format"],
+            "stable": {
+                "other": false,
+                "client": {
+                    "future-arch": {"another_format": true},
+                    (LINUX): {"version":"1", "revision":1, "size":1,
+                        "url":"https://example.org/app", "sha256": "ab".repeat(32)},
+                    (WINDOWS): {"version":"1", "revision":1, "size":1,
+                        "url":"https://example.org/app.exe", "sha256":"bad"}
+                }
+            }
+        }
+    }))?;
+    assert!(m.artifact("stable", "client", WINDOWS).is_err());
+    assert!(m.artifact("stable", "client", LINUX)?.is_some());
+    assert!(m.artifact("stable", "client", MACOS)?.is_none());
+    assert!(m.artifact("stable", "server", LINUX)?.is_none());
+    assert!(m.artifact("beta", "client", LINUX)?.is_none());
+    Ok(())
 }
